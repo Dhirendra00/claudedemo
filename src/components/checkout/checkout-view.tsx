@@ -210,7 +210,7 @@ function SignInHint() {
   return (
     <p className="text-xs text-muted">
       Have an account?{" "}
-      <Link href="/account" className="text-ink underline underline-offset-4 hover:opacity-60">
+      <Link href="/sign-in" className="text-ink underline underline-offset-4 hover:opacity-60">
         Sign in
       </Link>
     </p>

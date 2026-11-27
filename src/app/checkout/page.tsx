@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
 import { CheckoutView } from "@/components/checkout/checkout-view";
 import { Breadcrumb } from "@/components/ui/breadcrumb";
-import { auth } from "@/lib/auth";
+import { getCurrentUser } from "@/lib/guards";
 
 export const metadata: Metadata = {
   title: "Checkout",
@@ -12,8 +11,8 @@ export const metadata: Metadata = {
 
 // Reads the session to prefill a signed-in shopper's details, so this page renders on every request.
 export default async function CheckoutPage() {
-  const session = await auth.api.getSession({ headers: await headers() });
-  const customer = session ? { name: session.user.name, email: session.user.email } : undefined;
+  const user = await getCurrentUser();
+  const customer = user ? { name: user.name, email: user.email } : undefined;
 
   return (
     <main className="flex-1">

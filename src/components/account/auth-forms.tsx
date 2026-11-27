@@ -2,12 +2,12 @@
 
 import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
+import type { z } from "zod";
 import { buttonStyles } from "@/components/ui/button-link";
 import { Field } from "@/components/ui/field";
 import { GoogleIcon } from "@/components/ui/icons";
 import { authClient } from "@/lib/auth-client";
-
-const MIN_PASSWORD_LENGTH = 8; // Keep in step with emailAndPassword.minPasswordLength in src/lib/auth.ts.
+import { MIN_PASSWORD_LENGTH, signInSchema, signUpSchema } from "@/lib/validators/auth";
 
 // Better Auth error codes → messages a shopper can act on.
 const errorMessages: Record<string, string> = {
@@ -17,89 +17,49 @@ const errorMessages: Record<string, string> = {
   INVALID_EMAIL: "Enter a valid email address.",
 };
 
-function toMessage(error: { code?: string; message?: string } | null | undefined) {
-  return (error?.code && errorMessages[error.code]) || error?.message || "Something went wrong. Please try again.";
+function toMessage(error: { code?: string; status?: number } | null | undefined) {
+  if (error?.status === 429) return "Too many attempts. Wait a minute and try again.";
+  return (error?.code && errorMessages[error.code]) || "Something went wrong. Please try again.";
 }
 
-type AuthFormsProps = {
-  googleEnabled: boolean;
-  /** Set when Google sends the shopper back after a failed or cancelled sign-in. */
-  googleError?: boolean;
-};
-
-export function AuthForms({ googleEnabled, googleError }: AuthFormsProps) {
-  return (
-    <div className="mt-10 grid gap-12 lg:mt-14 lg:grid-cols-2 lg:gap-0">
-      <section aria-labelledby="sign-in-heading" className="lg:border-r lg:border-line lg:pr-16">
-        <h2 id="sign-in-heading" className="eyebrow">
-          Sign in
-        </h2>
-        <p className="mt-3 text-sm text-muted">Welcome back. Sign in to see your account.</p>
-        {googleEnabled && (
-          <>
-            <GoogleButton label="Continue with Google" />
-            {googleError && (
-              <p role="alert" className="mt-3 text-sm text-sale">
-                Google sign-in didn&rsquo;t finish. Try again, or use your email instead.
-              </p>
-            )}
-            <Divider />
-          </>
-        )}
-        <SignInForm />
-      </section>
-
-      <section
-        aria-labelledby="create-heading"
-        className="border-t border-line pt-12 lg:border-t-0 lg:pt-0 lg:pl-16"
-      >
-        <h2 id="create-heading" className="eyebrow">
-          Create an account
-        </h2>
-        <p className="mt-3 text-sm text-muted">New to Racket Point Nepal? It takes less than a minute.</p>
-        {googleEnabled && (
-          <>
-            <GoogleButton label="Sign up with Google" />
-            <Divider />
-          </>
-        )}
-        <CreateAccountForm />
-      </section>
-    </div>
-  );
-}
-
-function SignInForm() {
+/** Validates a form with Zod, then runs the Better Auth call and sends the shopper to their account. */
+function useAuthForm<T>(
+  schema: z.ZodType<T>,
+  submit: (data: T) => Promise<{ error: { code?: string; status?: number } | null }>,
+) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const form = new FormData(event.currentTarget);
+    const parsed = schema.safeParse(Object.fromEntries(new FormData(event.currentTarget)));
+    if (!parsed.success) {
+      setError(parsed.error.issues[0].message);
+      return;
+    }
     setPending(true);
     setError(null);
-    const { error } = await authClient.signIn.email({
-      email: String(form.get("email")),
-      password: String(form.get("password")),
-    });
+    const { error } = await submit(parsed.data);
     if (error) {
       setError(toMessage(error));
       setPending(false);
       return;
     }
-    router.refresh();
+    router.replace("/account");
   }
 
+  return { pending, error, handleSubmit };
+}
+
+export function SignInForm() {
+  const { pending, error, handleSubmit } = useAuthForm(signInSchema, (data) => authClient.signIn.email(data));
+
   return (
-    <form onSubmit={handleSubmit} className="mt-6 space-y-5">
+    <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-5">
       <Field label="Email address" name="email" type="email" autoComplete="email" required />
       <Field label="Password" name="password" type="password" autoComplete="current-password" required />
-      {error && (
-        <p role="alert" className="text-sm text-sale">
-          {error}
-        </p>
-      )}
+      <FormError message={error} />
       <button type="submit" disabled={pending} className={`${buttonStyles("solid")} w-full`}>
         {pending ? "Signing in…" : "Sign in"}
       </button>
@@ -107,32 +67,12 @@ function SignInForm() {
   );
 }
 
-function CreateAccountForm() {
-  const router = useRouter();
-  const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const form = new FormData(event.currentTarget);
-    setPending(true);
-    setError(null);
-    const { error } = await authClient.signUp.email({
-      name: String(form.get("name")).trim(),
-      email: String(form.get("email")),
-      password: String(form.get("password")),
-    });
-    if (error) {
-      setError(toMessage(error));
-      setPending(false);
-      return;
-    }
-    router.refresh();
-  }
+export function CreateAccountForm() {
+  const { pending, error, handleSubmit } = useAuthForm(signUpSchema, (data) => authClient.signUp.email(data));
 
   return (
-    <form onSubmit={handleSubmit} className="mt-6 space-y-5">
-      <Field label="Full name" name="name" type="text" autoComplete="name" required />
+    <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-5">
+      <Field label="Full name" name="name" type="text" autoComplete="name" maxLength={100} required />
       <Field label="Email address" name="email" type="email" autoComplete="email" required />
       <Field
         label="Password"
@@ -143,19 +83,22 @@ function CreateAccountForm() {
         hint={`At least ${MIN_PASSWORD_LENGTH} characters.`}
         required
       />
-      {error && (
-        <p role="alert" className="text-sm text-sale">
-          {error}
-        </p>
-      )}
-      <button type="submit" disabled={pending} className={`${buttonStyles("outline")} w-full`}>
+      <FormError message={error} />
+      <button type="submit" disabled={pending} className={`${buttonStyles("solid")} w-full`}>
         {pending ? "Creating account…" : "Create account"}
       </button>
     </form>
   );
 }
 
-function GoogleButton({ label }: { label: string }) {
+type GoogleSignInProps = {
+  label: string;
+  /** Set when Google sends the shopper back after a failed or cancelled sign-in. */
+  error?: boolean;
+};
+
+/** Google button, its return error and the "or" divider above the email form. */
+export function GoogleSignIn({ label, error }: GoogleSignInProps) {
   const [pending, setPending] = useState(false);
 
   async function handleClick() {
@@ -164,30 +107,41 @@ function GoogleButton({ label }: { label: string }) {
     const { error } = await authClient.signIn.social({
       provider: "google",
       callbackURL: "/account",
-      errorCallbackURL: "/account?error=google",
+      errorCallbackURL: "/sign-in?error=google",
     });
     if (error) setPending(false);
   }
 
   return (
-    <button
-      type="button"
-      onClick={handleClick}
-      disabled={pending}
-      className="mt-6 flex h-12 w-full items-center justify-center gap-3 border border-line text-sm font-medium transition-colors hover:border-ink disabled:cursor-not-allowed disabled:opacity-40"
-    >
-      <GoogleIcon />
-      {pending ? "Redirecting to Google…" : label}
-    </button>
+    <>
+      <button
+        type="button"
+        onClick={handleClick}
+        disabled={pending}
+        className="mt-6 flex h-12 w-full items-center justify-center gap-3 border border-line text-sm font-medium transition-colors hover:border-ink disabled:cursor-not-allowed disabled:opacity-40"
+      >
+        <GoogleIcon />
+        {pending ? "Redirecting to Google…" : label}
+      </button>
+      {error && (
+        <p role="alert" className="mt-3 text-sm text-sale">
+          Google sign-in didn&rsquo;t finish. Try again, or use your email instead.
+        </p>
+      )}
+      <div className="mt-6 flex items-center gap-4" aria-hidden="true">
+        <span className="h-px flex-1 bg-line" />
+        <span className="eyebrow text-[0.625rem] text-muted">or</span>
+        <span className="h-px flex-1 bg-line" />
+      </div>
+    </>
   );
 }
 
-function Divider() {
+function FormError({ message }: { message: string | null }) {
+  if (!message) return null;
   return (
-    <div className="mt-6 flex items-center gap-4" aria-hidden="true">
-      <span className="h-px flex-1 bg-line" />
-      <span className="eyebrow text-[0.625rem] text-muted">or</span>
-      <span className="h-px flex-1 bg-line" />
-    </div>
+    <p role="alert" className="text-sm text-sale">
+      {message}
+    </p>
   );
 }

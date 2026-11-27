@@ -1,21 +1,20 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
+import { redirect } from "next/navigation";
 import { AccountOverview } from "@/components/account/account-overview";
-import { AuthForms } from "@/components/account/auth-forms";
 import { Breadcrumb } from "@/components/ui/breadcrumb";
-import { auth, googleEnabled } from "@/lib/auth";
+import { getCurrentUser } from "@/lib/guards";
 
 export const metadata: Metadata = {
   title: "Account",
-  description: "Sign in or create your Racket Point Nepal account.",
+  description: "Your Racket Point Nepal account.",
   robots: { index: false, follow: true },
 };
 
 // Reading the session uses request headers, so this page renders on every request.
-export default async function AccountPage({ searchParams }: PageProps<"/account">) {
-  const [session, params] = await Promise.all([auth.api.getSession({ headers: await headers() }), searchParams]);
-  const user = session?.user;
-  const firstName = user?.name.split(" ")[0];
+export default async function AccountPage() {
+  const user = await getCurrentUser();
+  if (!user) redirect("/sign-in");
+  const firstName = user.name.split(" ")[0];
 
   return (
     <main className="flex-1">
@@ -23,24 +22,13 @@ export default async function AccountPage({ searchParams }: PageProps<"/account"
         <Breadcrumb items={[{ label: "Home", href: "/" }, { label: "Account" }]} />
 
         <header className="mt-8 max-w-2xl lg:mt-12">
-          <p className="eyebrow text-muted">{user ? "Your account" : "Account"}</p>
-          <h1 className="mt-3 font-display text-4xl leading-tight sm:text-5xl lg:text-6xl">
-            {user ? `Hello, ${firstName}` : "Sign in or join"}
-          </h1>
-          {!user && (
-            <p className="mt-4 text-sm leading-relaxed text-muted sm:text-base">
-              One account for checkout, order updates and your saved details.
-            </p>
-          )}
+          <p className="eyebrow text-muted">Your account</p>
+          <h1 className="mt-3 font-display text-4xl leading-tight sm:text-5xl lg:text-6xl">Hello, {firstName}</h1>
         </header>
 
-        {user ? (
-          <AccountOverview
-            user={{ name: user.name, email: user.email, createdAt: new Date(user.createdAt).toISOString() }}
-          />
-        ) : (
-          <AuthForms googleEnabled={googleEnabled} googleError={params.error === "google"} />
-        )}
+        <AccountOverview
+          user={{ name: user.name, email: user.email, createdAt: new Date(user.createdAt).toISOString() }}
+        />
       </div>
     </main>
   );

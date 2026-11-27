@@ -1,8 +1,7 @@
 import type { Metadata } from "next";
-import { headers } from "next/headers";
 import { Breadcrumb } from "@/components/ui/breadcrumb";
 import { ButtonLink, TextLink } from "@/components/ui/button-link";
-import { auth } from "@/lib/auth";
+import { getCurrentUser } from "@/lib/guards";
 
 export const metadata: Metadata = {
   title: "Your orders",
@@ -13,8 +12,7 @@ export const metadata: Metadata = {
 // Reading the session uses request headers, so this page renders on every request.
 // Orders aren't stored yet, so a signed-in customer always sees the empty state.
 export default async function OrdersPage() {
-  const session = await auth.api.getSession({ headers: await headers() });
-  const user = session?.user;
+  const user = await getCurrentUser();
 
   return (
     <main className="flex-1">
@@ -42,7 +40,7 @@ export default async function OrdersPage() {
             <>
               <p className="font-display text-2xl sm:text-3xl">Sign in to continue</p>
               <p className="mt-3 text-sm text-muted">Your order history is saved to your account.</p>
-              <ButtonLink href="/account" className="mt-6">
+              <ButtonLink href="/sign-in" className="mt-6">
                 Sign in or join
               </ButtonLink>
             </>

@@ -1,8 +1,10 @@
 import { betterAuth } from "better-auth";
 import { drizzleAdapter } from "better-auth/adapters/drizzle";
 import { nextCookies } from "better-auth/next-js";
+import { admin } from "better-auth/plugins";
 import { db } from "@/db";
 import * as schema from "@/db/schema";
+import { MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH } from "@/lib/validators/auth";
 
 // Fail fast in every environment. Without this, Better Auth falls back to a public default secret
 // outside production, so any session cookie signed in dev could be forged.
@@ -26,13 +28,25 @@ export const auth = betterAuth({
   secret,
   emailAndPassword: {
     enabled: true,
-    minPasswordLength: 8,
+    minPasswordLength: MIN_PASSWORD_LENGTH,
+    maxPasswordLength: MAX_PASSWORD_LENGTH,
   },
   socialProviders: google ? { google } : {},
   database: drizzleAdapter(db, {
     provider: "pg",
     schema,
   }),
+  // Stored in the database: in-memory counters reset per serverless instance on Vercel.
+  rateLimit: {
+    enabled: true,
+    storage: "database",
+    window: 60,
+    max: 100,
+    customRules: {
+      "/sign-in/email": { window: 60, max: 5 },
+      "/sign-up/email": { window: 60, max: 3 },
+    },
+  },
   // nextCookies must be the last plugin
-  plugins: [nextCookies()],
+  plugins: [admin(), nextCookies()],
 });
