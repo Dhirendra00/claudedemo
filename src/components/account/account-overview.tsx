@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { buttonStyles, ButtonLink } from "@/components/ui/button-link";
 import { authClient } from "@/lib/auth-client";
-import { useCart } from "@/lib/cart";
+import { useCart } from "@/lib/cart-client";
 
 type AccountOverviewProps = {
   user: { name: string; email: string; createdAt: string };

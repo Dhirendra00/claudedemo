@@ -8,7 +8,7 @@ never read .env
 
 ## Project status
 
-Racket Point Nepal is an eCommerce app. Right now it is only a scaffold: Next.js 16 (App Router, `src/` dir), TypeScript, Tailwind v4, Better Auth, Drizzle ORM and Neon Postgres. Auth is email and password (plus Google when `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` are set), with the admin plugin and database-backed rate limiting; `/sign-in` and `/sign-up` hold the forms and `/account` redirects signed-out visitors to `/sign-in`. No carts or orders are stored yet; the tables are the catalog (categories, products, stock) and the Better Auth tables (`src/db/schema/auth.ts`, including `rate_limit`). The UI is the homepage (`src/app/page.tsx`) and the product detail page (`src/app/products/[slug]/page.tsx`, statically generated for every sample product). `SiteHeader` and `SiteFooter` render in the root layout, so pages only provide `<main>`. Products and categories come from the database through `src/lib/catalog.ts` (server-only queries that map rows to the `Product`/`Collection` types in `src/lib/product.ts`; client components import types and helpers from `@/lib/product`, never `@/lib/catalog`). Both pages use `revalidate = 60` (ISR). Hero slides, brands, promo tiles and FAQs are static content in `src/lib/sample-catalog.ts`. All imagery is from Pexels (allowed via `images.remotePatterns` in `next.config.ts`), and navigation data in `src/lib/site-nav.ts` is shared by the header and footer. Links to collection, brand, cart, account and help routes point at pages that don't exist yet.
+Racket Point Nepal is an eCommerce app. Right now it is only a scaffold: Next.js 16 (App Router, `src/` dir), TypeScript, Tailwind v4, Better Auth, Drizzle ORM and Neon Postgres. Auth is email and password (plus Google when `GOOGLE_CLIENT_ID`/`GOOGLE_CLIENT_SECRET` are set), with the admin plugin and database-backed rate limiting; `/sign-in` and `/sign-up` hold the forms and `/account` redirects signed-out visitors to `/sign-in`. No orders are stored yet; the tables are the catalog (categories, products, stock), `cart_items` (signed-in shoppers' bags, `src/db/schema/cart.ts`) and the Better Auth tables (`src/db/schema/auth.ts`, including `rate_limit`). The bag is `src/lib/cart-client.ts` (client): guests keep it in localStorage, signed-in shoppers go through the Server Actions in `src/app/cart/actions.ts` → `src/lib/cart.ts`, and the guest bag merges into the account at sign-in. The UI is the homepage (`src/app/page.tsx`) and the product detail page (`src/app/products/[slug]/page.tsx`, statically generated for every sample product). `SiteHeader` and `SiteFooter` render in the root layout, so pages only provide `<main>`. Products and categories come from the database through `src/lib/catalog.ts` (server-only queries that map rows to the `Product`/`Collection` types in `src/lib/product.ts`; client components import types and helpers from `@/lib/product`, never `@/lib/catalog`). Both pages use `revalidate = 60` (ISR). Hero slides, brands, promo tiles and FAQs are static content in `src/lib/sample-catalog.ts`. All imagery is from Pexels (allowed via `images.remotePatterns` in `next.config.ts`), and navigation data in `src/lib/site-nav.ts` is shared by the header and footer. Links to collection, brand, cart, account and help routes point at pages that don't exist yet.
 
 Design tokens live in `src/app/globals.css` (`@theme`): colors `ink`/`paper`/`stone`/`line`/`muted`/`court`/`sale` (sale prices and badges only), `font-display` (Cormorant Garamond) for headings and `font-sans` (Geist) for UI, plus custom utilities `shell` (page gutter + max width), `eyebrow` (small uppercase label) and `no-scrollbar`. The look is light-only, square-edged and editorial; reuse these tokens and `ButtonLink`/`TextLink` instead of ad-hoc values.
 
@@ -31,13 +31,14 @@ Next.js 16 differs from older versions (see AGENTS.md above). Check `node_module
 
 ## Commands
 
-Uses npm. There is no test runner configured yet.
+Uses npm. Tests use Vitest (`vitest.config.mts`, files named `*.test.ts` under `src/`).
 
 ```bash
 npm run dev            # dev server (http://localhost:3000)
 npm run build          # production build; requires DATABASE_URL to be set (see below)
 npm run lint           # ESLint (flat config, eslint-config-next)
 npm run typecheck      # tsc --noEmit
+npm test               # Vitest, single run
 
 npm run auth:generate  # Better Auth CLI → writes auth tables to src/db/schema/auth.ts
 npm run db:push        # push schema directly to the DB (dev)
@@ -143,6 +144,6 @@ export async function requireAdmin() {
 
 - One feature per branch and per pull request. Commit messages use conventional prefixes (`feat:`, `fix:`, `chore:`, `refactor:`).
 - Plan first and wait for approval for anything touching auth, orders, payments, stock or the schema.
-- Before saying a task is done: run `npm run lint` and `npm run typecheck` and fix all errors. Once a test runner exists, run the tests too.
+- Before saying a task is done: run `npm run lint` and `npm run typecheck` and fix all errors. Run `npm test` too.
 - When cart/order/payment logic is added, set up Vitest and cover the main path plus failure cases (out of stock, wrong user, invalid input, tampered price).
 - Run `/security-review` on branches that touch auth, orders or payments before merging.

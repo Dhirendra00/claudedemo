@@ -4,9 +4,9 @@ import Image from "next/image";
 import Link from "next/link";
 import { ButtonLink, TextLink } from "@/components/ui/button-link";
 import { QuantityStepper } from "@/components/ui/quantity-stepper";
-import { removeLine, setLineQuantity, useCart, type CartLine } from "@/lib/cart";
+import { removeLine, setLineQuantity, useCart } from "@/lib/cart-client";
 import { FREE_DELIVERY_THRESHOLD } from "@/lib/checkout";
-import { formatPrice } from "@/lib/product";
+import { formatPrice, type CartLine } from "@/lib/product";
 
 export function CartView() {
   const { items, ready, count, subtotal, savings } = useCart();
@@ -101,7 +101,7 @@ function CartLineItem({ line }: { line: CartLine }) {
             size="sm"
             value={line.quantity}
             max={line.maxQuantity}
-            onChange={(quantity) => setLineQuantity(line.id, quantity)}
+            onChange={(quantity) => void setLineQuantity(line, quantity)}
             label={label}
           />
           <div className="text-right">
@@ -111,7 +111,7 @@ function CartLineItem({ line }: { line: CartLine }) {
             </p>
             <button
               type="button"
-              onClick={() => removeLine(line.id)}
+              onClick={() => void removeLine(line)}
               className="mt-1 text-xs text-muted underline underline-offset-4 hover:text-ink"
             >
               Remove<span className="sr-only"> {label}</span>

@@ -4,8 +4,8 @@ import Link from "next/link";
 import { useState } from "react";
 import { buttonStyles } from "@/components/ui/button-link";
 import { QuantityStepper } from "@/components/ui/quantity-stepper";
-import { addToCart, MAX_PER_ORDER } from "@/lib/cart";
-import type { Product } from "@/lib/product";
+import { addToCart } from "@/lib/cart-client";
+import { cartQuantityLimit, type Product } from "@/lib/product";
 
 type ProductPurchaseProps = {
   product: Pick<Product, "slug" | "name" | "brand" | "images" | "price" | "compareAtPrice" | "stock" | "option">;
@@ -15,19 +15,27 @@ export function ProductPurchase({ product }: ProductPurchaseProps) {
   const { name, stock, option } = product;
   const [selected, setSelected] = useState<string | null>(null);
   const [quantity, setQuantity] = useState(1);
+  const [adding, setAdding] = useState(false);
   const [message, setMessage] = useState<{ text: string; error?: boolean; link?: boolean } | null>(null);
 
   const soldOut = stock <= 0;
-  const maxQuantity = Math.min(stock, MAX_PER_ORDER);
+  const maxQuantity = cartQuantityLimit(stock);
 
-  function addToBag() {
+  async function addToBag() {
     if (option && !selected) {
       // "Size (EU)" → "size": drop the unit note in brackets.
       const label = option.name.replace(/\s*\(.*\)/, "").toLowerCase();
       setMessage({ text: `Choose your ${label} first.`, error: true });
       return;
     }
-    const added = addToCart(product, quantity, selected ?? undefined);
+    setAdding(true);
+    const result = await addToCart(product, quantity, selected ?? undefined);
+    setAdding(false);
+    if ("error" in result) {
+      setMessage({ text: result.error, error: true });
+      return;
+    }
+    const { added } = result;
     if (added === 0) {
       setMessage({ text: `Your bag already holds the most we can sell of this item (${maxQuantity}).`, error: true });
       return;
@@ -91,8 +99,13 @@ export function ProductPurchase({ product }: ProductPurchaseProps) {
 
       <div className="flex gap-3">
         <QuantityStepper value={quantity} max={maxQuantity} onChange={setQuantity} />
-        <button type="button" onClick={addToBag} className={`${buttonStyles("solid")} flex-1`}>
-          Add to bag
+        <button
+          type="button"
+          onClick={addToBag}
+          disabled={adding}
+          className={`${buttonStyles("solid")} flex-1`}
+        >
+          {adding ? "Adding…" : "Add to bag"}
         </button>
       </div>
 

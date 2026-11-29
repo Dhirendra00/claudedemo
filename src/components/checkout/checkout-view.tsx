@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useState, type FormEvent, type ReactNode } from "react";
 import { buttonStyles, ButtonLink } from "@/components/ui/button-link";
 import { Field } from "@/components/ui/field";
-import { useCart } from "@/lib/cart";
+import { useCart } from "@/lib/cart-client";
 import {
   deliveryFee,
   deliveryRegions,

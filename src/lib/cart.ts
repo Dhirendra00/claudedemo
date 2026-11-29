@@ -1,122 +1,148 @@
-// Browser-only shopping bag kept in localStorage. There is no cart table yet (see CLAUDE.md),
-// so each line stores a snapshot of the product as it was when added.
-// Only import this from client components.
+import "server-only";
 
-import { useSyncExternalStore } from "react";
-import type { Product, ProductImage } from "@/lib/product";
+import { and, asc, eq, inArray } from "drizzle-orm";
+import { db } from "@/db";
+import { cartItems, products } from "@/db/schema";
+import { cartLineId, cartQuantityLimit, type CartLine, type ProductOption } from "@/lib/product";
+import type { CartItemInput, CartItemKey } from "@/lib/validators/cart";
 
-export const MAX_PER_ORDER = 10;
+export type CartError = "NOT_FOUND" | "INVALID_OPTION" | "SOLD_OUT";
+export type CartResult = { ok: true; lines: CartLine[]; added?: number } | { ok: false; error: CartError };
 
-export type CartLine = {
-  /** `slug` plus the chosen option value, so two grip sizes of one racket are separate lines. */
-  id: string;
-  slug: string;
-  name: string;
-  brand: string;
-  image: ProductImage;
-  price: number;
-  compareAtPrice?: number;
-  option?: { name: string; value: string };
-  quantity: number;
-  /** Upper limit for this line: stock at the time it was added, capped at MAX_PER_ORDER. */
-  maxQuantity: number;
-};
+type ItemLimit = { ok: true; limit: number } | { ok: false; error: CartError };
 
-const STORAGE_KEY = "rpn-cart-v1";
-const EMPTY: CartLine[] = [];
+/** Checks the chosen option against the product and returns the most units one cart line may hold. */
+export function itemLimit(product: { option: ProductOption | null; stock: number }, optionValue: string): ItemLimit {
+  const validOption = product.option ? product.option.values.includes(optionValue) : optionValue === "";
+  if (!validOption) return { ok: false, error: "INVALID_OPTION" };
+  const limit = cartQuantityLimit(product.stock);
+  if (limit === 0) return { ok: false, error: "SOLD_OUT" };
+  return { ok: true, limit };
+}
 
-let lines: CartLine[] | null = null;
-const listeners = new Set<() => void>();
-
-function read(): CartLine[] {
-  if (lines) return lines;
-  try {
-    const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "[]");
-    lines = Array.isArray(parsed) ? (parsed as CartLine[]) : EMPTY;
-  } catch {
-    lines = EMPTY;
+/** Adds up guest lines that share a product and option, keeping first-seen order. */
+export function combineLines(lines: CartItemInput[]): CartItemInput[] {
+  const combined = new Map<string, CartItemInput>();
+  for (const line of lines) {
+    const id = cartLineId(line.slug, line.optionValue);
+    const existing = combined.get(id);
+    combined.set(id, existing ? { ...existing, quantity: existing.quantity + line.quantity } : line);
   }
-  return lines;
+  return [...combined.values()];
 }
 
-function write(next: CartLine[]) {
-  lines = next;
-  try {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-  } catch {
-    // Storage can be full or blocked (private mode); the bag still works for this page view.
-  }
-  listeners.forEach((listener) => listener());
+async function findProducts(slugs: string[]) {
+  const rows = await db.query.products.findMany({
+    where: inArray(products.slug, slugs),
+    columns: { id: true, slug: true, option: true },
+    with: { stock: { columns: { quantity: true } } },
+  });
+  return rows.map((row) => ({ id: row.id, slug: row.slug, option: row.option, stock: row.stock?.quantity ?? 0 }));
 }
 
-function subscribe(listener: () => void) {
-  listeners.add(listener);
-  // Keep tabs in sync: another tab changed the bag.
-  const onStorage = (event: StorageEvent) => {
-    if (event.key !== STORAGE_KEY) return;
-    lines = null;
-    listener();
+function findCartRows(userId: string) {
+  return db.query.cartItems.findMany({
+    where: eq(cartItems.userId, userId),
+    orderBy: asc(cartItems.createdAt),
+    with: { product: { with: { stock: true } } },
+  });
+}
+
+// Prices and stock always come from the product row, never from what the browser sent.
+function toCartLine(row: Awaited<ReturnType<typeof findCartRows>>[number]): CartLine {
+  const { product, optionValue } = row;
+  return {
+    id: cartLineId(product.slug, optionValue),
+    slug: product.slug,
+    name: product.name,
+    brand: product.brand,
+    image: product.images[0],
+    price: product.price,
+    compareAtPrice: product.compareAtPrice ?? undefined,
+    option: optionValue && product.option ? { name: product.option.name, value: optionValue } : undefined,
+    quantity: row.quantity,
+    maxQuantity: cartQuantityLimit(product.stock?.quantity ?? 0),
   };
-  window.addEventListener("storage", onStorage);
-  return () => {
-    listeners.delete(listener);
-    window.removeEventListener("storage", onStorage);
-  };
 }
 
-const noopSubscribe = () => () => {};
-
-export function useCart() {
-  const items = useSyncExternalStore(subscribe, read, () => EMPTY);
-  // False during server render and hydration, so pages don't flash "empty" before storage is read.
-  const ready = useSyncExternalStore(noopSubscribe, () => true, () => false);
-  const count = items.reduce((sum, line) => sum + line.quantity, 0);
-  const subtotal = items.reduce((sum, line) => sum + line.price * line.quantity, 0);
-  const savings = items.reduce(
-    (sum, line) => sum + (line.compareAtPrice ? (line.compareAtPrice - line.price) * line.quantity : 0),
-    0,
-  );
-  return { items, ready, count, subtotal, savings };
+function lineKey(userId: string, productId: string, optionValue: string) {
+  return and(eq(cartItems.userId, userId), eq(cartItems.productId, productId), eq(cartItems.optionValue, optionValue));
 }
 
-type AddableProduct = Pick<Product, "slug" | "name" | "brand" | "images" | "price" | "compareAtPrice" | "stock" | "option">;
+function saveQuantity(userId: string, productId: string, optionValue: string, quantity: number) {
+  return db
+    .insert(cartItems)
+    .values({ userId, productId, optionValue, quantity })
+    .onConflictDoUpdate({
+      target: [cartItems.userId, cartItems.productId, cartItems.optionValue],
+      set: { quantity, updatedAt: new Date() },
+    });
+}
 
-/** Adds to the bag, merging with an existing line. Returns the quantity actually added (0 if at the limit). */
-export function addToCart(product: AddableProduct, quantity: number, optionValue?: string) {
-  const current = read();
-  const id = optionValue ? `${product.slug}::${optionValue}` : product.slug;
-  const maxQuantity = Math.min(product.stock, MAX_PER_ORDER);
-  const existing = current.find((line) => line.id === id);
+export async function getCart(userId: string): Promise<CartLine[]> {
+  const rows = await findCartRows(userId);
+  return rows.map(toCartLine);
+}
+
+export async function addItem(userId: string, input: CartItemInput): Promise<CartResult> {
+  const [product] = await findProducts([input.slug]);
+  if (!product) return { ok: false, error: "NOT_FOUND" };
+  const check = itemLimit(product, input.optionValue);
+  if (!check.ok) return check;
+
+  const existing = await db.query.cartItems.findFirst({
+    where: lineKey(userId, product.id, input.optionValue),
+    columns: { quantity: true },
+  });
   const before = existing?.quantity ?? 0;
-  const after = Math.min(maxQuantity, before + quantity);
-  if (after <= before) return 0;
-
-  const line: CartLine = existing
-    ? { ...existing, quantity: after, maxQuantity, price: product.price, compareAtPrice: product.compareAtPrice }
-    : {
-        id,
-        slug: product.slug,
-        name: product.name,
-        brand: product.brand,
-        image: product.images[0],
-        price: product.price,
-        compareAtPrice: product.compareAtPrice,
-        option: optionValue && product.option ? { name: product.option.name, value: optionValue } : undefined,
-        quantity: after,
-        maxQuantity,
-      };
-  write(existing ? current.map((l) => (l.id === id ? line : l)) : [...current, line]);
-  return after - before;
+  const after = Math.min(check.limit, before + input.quantity);
+  if (after > before) await saveQuantity(userId, product.id, input.optionValue, after);
+  return { ok: true, lines: await getCart(userId), added: Math.max(0, after - before) };
 }
 
-export function setLineQuantity(id: string, quantity: number) {
-  write(
-    read().map((line) =>
-      line.id === id ? { ...line, quantity: Math.max(1, Math.min(line.maxQuantity, quantity)) } : line,
-    ),
-  );
+export async function setItemQuantity(userId: string, input: CartItemInput): Promise<CartResult> {
+  const [product] = await findProducts([input.slug]);
+  if (!product) return { ok: false, error: "NOT_FOUND" };
+  const check = itemLimit(product, input.optionValue);
+  if (!check.ok) return check;
+
+  await db
+    .update(cartItems)
+    .set({ quantity: Math.min(input.quantity, check.limit) })
+    .where(lineKey(userId, product.id, input.optionValue));
+  return { ok: true, lines: await getCart(userId) };
 }
 
-export function removeLine(id: string) {
-  write(read().filter((line) => line.id !== id));
+export async function removeItem(userId: string, key: CartItemKey): Promise<CartResult> {
+  const [product] = await findProducts([key.slug]);
+  if (product) await db.delete(cartItems).where(lineKey(userId, product.id, key.optionValue));
+  return { ok: true, lines: await getCart(userId) };
+}
+
+/** Moves a guest bag into the account at sign-in. Lines that are unknown, invalid or sold out are dropped. */
+export async function mergeGuestCart(userId: string, lines: CartItemInput[]): Promise<CartResult> {
+  const guestLines = combineLines(lines);
+  if (guestLines.length === 0) return { ok: true, lines: await getCart(userId) };
+
+  const found = await findProducts([...new Set(guestLines.map((line) => line.slug))]);
+  const bySlug = new Map(found.map((product) => [product.slug, product]));
+  const existing = await db.query.cartItems.findMany({
+    where: eq(cartItems.userId, userId),
+    columns: { productId: true, optionValue: true, quantity: true },
+  });
+  const current = new Map(existing.map((row) => [`${row.productId}::${row.optionValue}`, row.quantity]));
+
+  const writes = [];
+  for (const line of guestLines) {
+    const product = bySlug.get(line.slug);
+    if (!product) continue;
+    const check = itemLimit(product, line.optionValue);
+    if (!check.ok) continue;
+    const before = current.get(`${product.id}::${line.optionValue}`) ?? 0;
+    const after = Math.min(check.limit, before + line.quantity);
+    if (after > before) writes.push(saveQuantity(userId, product.id, line.optionValue, after));
+  }
+  // neon-http has no transactions; a batch applies every write or none.
+  if (writes.length > 0) await db.batch(writes as [(typeof writes)[number], ...(typeof writes)[number][]]);
+  return { ok: true, lines: await getCart(userId) };
 }

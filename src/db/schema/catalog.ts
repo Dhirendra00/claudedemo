@@ -5,7 +5,7 @@ import type { ProductImage, ProductOption, ProductSpec } from "@/lib/product";
 export const sportEnum = pgEnum("sport", ["badminton", "tennis", "padel", "squash"]);
 export const productBadgeEnum = pgEnum("product_badge", ["New", "Bestseller"]);
 
-const timestamps = {
+export const timestamps = {
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true })
     .notNull()

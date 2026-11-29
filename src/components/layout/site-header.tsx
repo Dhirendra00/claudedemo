@@ -10,7 +10,7 @@ import {
   SearchIcon,
   UserIcon,
 } from "@/components/ui/icons";
-import { useCart } from "@/lib/cart";
+import { useCart } from "@/lib/cart-client";
 import { mainNav, utilityNav } from "@/lib/site-nav";
 
 export function SiteHeader() {

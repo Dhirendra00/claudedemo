@@ -42,6 +42,32 @@ export type Product = {
   option?: ProductOption;
 };
 
+/** Most units of one item a shopper can buy at once. The `cart_items` quantity check uses the same limit. */
+export const MAX_PER_ORDER = 10;
+
+export type CartLine = {
+  /** `slug` plus the chosen option value, so two grip sizes of one racket are separate lines. */
+  id: string;
+  slug: string;
+  name: string;
+  brand: string;
+  image: ProductImage;
+  price: number;
+  compareAtPrice?: number;
+  option?: { name: string; value: string };
+  quantity: number;
+  /** Upper limit for this line: stock capped at MAX_PER_ORDER. */
+  maxQuantity: number;
+};
+
+export function cartLineId(slug: string, optionValue?: string) {
+  return optionValue ? `${slug}::${optionValue}` : slug;
+}
+
+export function cartQuantityLimit(stock: number) {
+  return Math.max(0, Math.min(stock, MAX_PER_ORDER));
+}
+
 export type StockState = "in_stock" | "low_stock" | "out_of_stock";
 
 const LOW_STOCK_THRESHOLD = 5;
