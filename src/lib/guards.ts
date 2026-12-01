@@ -2,6 +2,7 @@ import "server-only";
 import { headers } from "next/headers";
 import { cache } from "react";
 import { auth } from "@/lib/auth";
+import { AppError } from "@/lib/errors";
 
 /** The signed-in user, or null. Cached so a page and its layout share one session lookup. */
 export const getCurrentUser = cache(async () => {
@@ -11,12 +12,12 @@ export const getCurrentUser = cache(async () => {
 
 export async function requireUser() {
   const user = await getCurrentUser();
-  if (!user) throw new Error("UNAUTHORIZED");
+  if (!user) throw new AppError("UNAUTHORIZED", "Please sign in.");
   return user;
 }
 
 export async function requireAdmin() {
   const user = await requireUser();
-  if (user.role !== "admin") throw new Error("FORBIDDEN");
+  if (user.role !== "admin") throw new AppError("FORBIDDEN", "You don't have access to that.");
   return user;
 }

@@ -2,6 +2,7 @@
 
 import { z } from "zod";
 import { addItem, getCart, mergeGuestCart, removeItem, setItemQuantity, type CartError } from "@/lib/cart";
+import { AppError } from "@/lib/errors";
 import { requireUser } from "@/lib/guards";
 import type { CartLine } from "@/lib/product";
 import { cartItemKeySchema, cartItemSchema, guestCartSchema } from "@/lib/validators/cart";
@@ -30,7 +31,7 @@ async function run<S extends z.ZodType>(
     const result = await action(user.id, parsed.data);
     return result.ok ? result : { ok: false, error: messages[result.error] };
   } catch (error) {
-    if (error instanceof Error && error.message === "UNAUTHORIZED") return { ok: false, error: messages.UNAUTHORIZED };
+    if (error instanceof AppError && error.code === "UNAUTHORIZED") return { ok: false, error: messages.UNAUTHORIZED };
     console.error("Cart action failed", error);
     return { ok: false, error: messages.UNKNOWN };
   }

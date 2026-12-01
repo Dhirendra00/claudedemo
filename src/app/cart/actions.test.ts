@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { AppError } from "@/lib/errors";
 
 const cart = vi.hoisted(() => ({
   addItem: vi.fn(),
@@ -30,7 +31,7 @@ describe("cart actions", () => {
   });
 
   it("refuses a signed-out shopper without touching the cart", async () => {
-    guards.requireUser.mockRejectedValue(new Error("UNAUTHORIZED"));
+    guards.requireUser.mockRejectedValue(new AppError("UNAUTHORIZED", "Please sign in."));
     const result = await addCartItemAction(line);
     expect(result).toEqual({ ok: false, error: "Please sign in again to update your bag." });
     expect(cart.addItem).not.toHaveBeenCalled();
