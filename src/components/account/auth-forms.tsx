@@ -22,10 +22,14 @@ function toMessage(error: { code?: string; status?: number } | null | undefined)
   return (error?.code && errorMessages[error.code]) || "Something went wrong. Please try again.";
 }
 
-/** Validates a form with Zod, then runs the Better Auth call and sends the shopper to their account. */
+/**
+ * Validates a form with Zod, then runs the Better Auth call and sends the shopper on to `redirectTo`
+ * (their account by default). `redirectTo` must already be checked with `safeRedirectPath` on the server.
+ */
 function useAuthForm<T>(
   schema: z.ZodType<T>,
   submit: (data: T) => Promise<{ error: { code?: string; status?: number } | null }>,
+  redirectTo = "/account",
 ) {
   const router = useRouter();
   const [pending, setPending] = useState(false);
@@ -46,14 +50,18 @@ function useAuthForm<T>(
       setPending(false);
       return;
     }
-    router.replace("/account");
+    router.replace(redirectTo);
   }
 
   return { pending, error, handleSubmit };
 }
 
-export function SignInForm() {
-  const { pending, error, handleSubmit } = useAuthForm(signInSchema, (data) => authClient.signIn.email(data));
+export function SignInForm({ redirectTo }: { redirectTo: string }) {
+  const { pending, error, handleSubmit } = useAuthForm(
+    signInSchema,
+    (data) => authClient.signIn.email(data),
+    redirectTo,
+  );
 
   return (
     <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-5">
@@ -95,10 +103,12 @@ type GoogleSignInProps = {
   label: string;
   /** Set when Google sends the shopper back after a failed or cancelled sign-in. */
   error?: boolean;
+  /** Where to land after signing in; already checked with `safeRedirectPath` on the server. */
+  redirectTo?: string;
 };
 
 /** Google button, its return error and the "or" divider above the email form. */
-export function GoogleSignIn({ label, error }: GoogleSignInProps) {
+export function GoogleSignIn({ label, error, redirectTo = "/account" }: GoogleSignInProps) {
   const [pending, setPending] = useState(false);
 
   async function handleClick() {
@@ -106,8 +116,8 @@ export function GoogleSignIn({ label, error }: GoogleSignInProps) {
     // Redirects the whole page to Google; Better Auth brings the shopper back to callbackURL.
     const { error } = await authClient.signIn.social({
       provider: "google",
-      callbackURL: "/account",
-      errorCallbackURL: "/sign-in?error=google",
+      callbackURL: redirectTo,
+      errorCallbackURL: `/sign-in?${new URLSearchParams({ error: "google", redirect: redirectTo })}`,
     });
     if (error) setPending(false);
   }
