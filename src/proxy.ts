@@ -1,11 +1,12 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { auth } from "@/lib/auth";
+import { isAdmin } from "@/lib/roles";
 
 // Early redirect for /admin only. Not a security boundary: every admin page and Server Action calls requireAdmin().
 export async function proxy(request: NextRequest) {
   const session = await auth.api.getSession({ headers: request.headers });
   if (!session) return NextResponse.redirect(new URL("/sign-in", request.url));
-  if (session.user.role !== "admin") return NextResponse.redirect(new URL("/", request.url));
+  if (!isAdmin(session.user.role)) return NextResponse.redirect(new URL("/", request.url));
   return NextResponse.next();
 }
 

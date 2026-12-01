@@ -45,4 +45,16 @@ describe("requireAdmin", () => {
     getSession.mockResolvedValue(session("admin"));
     await expect(requireAdmin()).resolves.toMatchObject({ id: "user-a", role: "admin" });
   });
+
+  it("returns an admin whose role is a comma-separated list, as Better Auth stores several roles", async () => {
+    getSession.mockResolvedValue(session("user,admin"));
+    await expect(requireAdmin()).resolves.toMatchObject({ id: "user-a", role: "user,admin" });
+  });
+
+  it("rejects roles that only look like admin with FORBIDDEN", async () => {
+    for (const role of ["superadmin", "Admin", "user,editor"]) {
+      getSession.mockResolvedValue(session(role));
+      await expect(requireAdmin()).rejects.toMatchObject({ code: "FORBIDDEN" });
+    }
+  });
 });

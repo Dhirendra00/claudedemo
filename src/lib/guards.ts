@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { cache } from "react";
 import { auth } from "@/lib/auth";
 import { AppError } from "@/lib/errors";
+import { isAdmin } from "@/lib/roles";
 
 /** The signed-in user, or null. Cached so a page and its layout share one session lookup. */
 export const getCurrentUser = cache(async () => {
@@ -18,6 +19,6 @@ export async function requireUser() {
 
 export async function requireAdmin() {
   const user = await requireUser();
-  if (user.role !== "admin") throw new AppError("FORBIDDEN", "You don't have access to that.");
+  if (!isAdmin(user.role)) throw new AppError("FORBIDDEN", "You don't have access to that.");
   return user;
 }
