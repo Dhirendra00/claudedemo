@@ -1,0 +1,7 @@
+#!/bin/sh
+# Blocks the push if lint, typecheck, unit tests or the build fail.
+set -e
+npm run lint
+npm run typecheck
+npm run test:unit
+npm run build

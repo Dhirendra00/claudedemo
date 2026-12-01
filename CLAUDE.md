@@ -33,14 +33,17 @@ Next.js 16 differs from older versions (see AGENTS.md above). Check `node_module
 
 ## Commands
 
-Uses npm. Tests use Vitest (`vitest.config.mts`, files named `*.test.ts` under `src/`).
+Uses npm. Unit tests use Vitest (`vitest.config.mts`, files named `*.test.ts` under `src/`); smoke tests use Playwright (`playwright.config.ts`, files in `e2e/`).
 
 ```bash
 npm run dev            # dev server (http://localhost:3000)
 npm run build          # production build; requires DATABASE_URL to be set (see below)
 npm run lint           # ESLint (flat config, eslint-config-next)
 npm run typecheck      # tsc --noEmit
-npm test               # Vitest, single run
+npm test               # same as test:unit
+npm run test:unit      # Vitest, single run; never touches the database
+npm run test:e2e       # Playwright read-only smoke test (homepage + a product page); reuses or starts the dev server
+npx playwright install chromium   # one-time browser download for test:e2e
 
 npm run auth:generate  # Better Auth CLI → writes auth tables to src/db/schema/auth.ts
 npm run db:push        # push schema directly to the DB (dev)
@@ -49,6 +52,9 @@ npm run db:migrate     # apply migrations
 npm run db:studio      # Drizzle Studio
 npm run db:seed        # upsert sample categories, products and stock from src/db/seed-data.ts (idempotent)
 ```
+
+- **Unit tests never connect to the database.** Vitest aliases `@/db` to `src/test/db-guard.ts`, which throws, so a test that imports `@/db` without `vi.mock("@/db", …)` fails. Move logic into pure functions to test it. Build test data with the in-memory factories in `src/test/factories.ts`.
+- **Pre-push hook** (`.githooks/pre-push`, enabled by `npm install` through the `prepare` script): runs lint, typecheck, unit tests and build, and blocks the push if any fail. The build reads the database (ISR) but never writes. Skip with `git push --no-verify` only in an emergency.
 
 ## Environment
 
